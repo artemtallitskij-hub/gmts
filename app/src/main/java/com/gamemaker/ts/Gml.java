@@ -209,6 +209,8 @@ final class Gml {
         final List<N> index = new ArrayList<>();
         private Map<String, Object> map(Ctx c) {
             if (owner != null) {
+                Object own = c.local.containsKey(owner) ? c.local.get(owner) : c.self.get(owner);
+                if (own instanceof Map) return cast(own);
                 Map<String, Object> m = c.host.scope(owner, c);
                 if (m == null) throw new RuntimeException("нет объекта: " + owner);
                 return m;
@@ -306,6 +308,23 @@ final class Gml {
         if (eat("-")) { N v = unary(); return c -> -num(v.run(c)); }
         if (eat("!") || eat("not")) { N v = unary(); return c -> truth(v.run(c)) ? 0.0 : 1.0; }
         String s = next();
+        if (s.equals("{")) { // структура: { имя: значение, ... }
+            List<String> keys = new ArrayList<>();
+            List<N> values = new ArrayList<>();
+            while (!eat("}")) {
+                String k = next();
+                if (k.startsWith("\"")) k = k.substring(1, k.length() - 1);
+                need(":");
+                keys.add(k);
+                values.add(expr(0));
+                if (!eat(",")) { need("}"); break; }
+            }
+            return c -> {
+                Map<String, Object> m = new HashMap<>();
+                for (int k = 0; k < keys.size(); k++) m.put(keys.get(k), values.get(k).run(c));
+                return m;
+            };
+        }
         if (s.equals("(")) { N v = expr(0); need(")"); return v; }
         if (s.equals("[")) {
             List<N> items = new ArrayList<>();

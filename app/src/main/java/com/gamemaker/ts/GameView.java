@@ -103,6 +103,17 @@ final class GameView extends View implements Gml.Host {
         String yy = Sprites.read(new File(base, "rooms/" + start + "/" + start + ".yy"));
         roomW = Rooms.size(yy, "Width", 1366);
         roomH = Rooms.size(yy, "Height", 768);
+        background = Color.BLACK;
+        for (int[] b : Rooms.blocks(yy, "GMRBackgroundLayer")) {
+            String layer = yy.substring(b[0], b[1]);
+            if (layer.matches("(?s).*\"visible\"\\s*:\\s*false.*")) continue;
+            long v = Long.parseLong(Rooms.find(layer, "\"colour\"\\s*:\\s*(\\d+)", "4278190080"));
+            background = Color.rgb((int) (v & 255), (int) (v >> 8 & 255), (int) (v >> 16 & 255));
+        }
+        tiles.clear();
+        for (String layer : Rooms.layers(yy))
+            if (Tiles.isTileLayer(yy, layer) && Rooms.visible(yy, layer))
+                tiles.add(0, Tiles.load(base, Tiles.file(new File(base, "rooms/" + start), layer)));
         templates.addAll(objects);
         objects.clear();
         for (Rooms.Inst i : Rooms.parse(yy)) for (Obj t : templates) {
@@ -223,6 +234,9 @@ final class GameView extends View implements Gml.Host {
         mouseDown = mouseUp = false;
     }
 
+    private int background = Color.BLACK;
+    private final List<Tiles> tiles = new ArrayList<>();
+
     @Override protected void onDraw(Canvas c) {
         canvas = c;
         c.drawColor(Color.BLACK);
@@ -237,7 +251,10 @@ final class GameView extends View implements Gml.Host {
             update();
             c.clipRect(0, 0, camW > 0 ? camW : roomW, camH > 0 ? camH : roomH);
             c.save();
+            c.clipRect(0, 0, camW > 0 ? camW : roomW, camH > 0 ? camH : roomH);
+            c.drawColor(background);
             c.translate(-camX, -camY);
+            for (Tiles t : tiles) t.draw(c);
             for (Obj o : objects) {
                 current = o;
                 if (o.events.containsKey("Draw_0")) event(o, "Draw_0");
@@ -364,6 +381,11 @@ final class GameView extends View implements Gml.Host {
         return o;
     }
 
+    private String ini = "";
+    private android.content.SharedPreferences store() { return getContext().getSharedPreferences("save_" + root.getName(), 0); }
+    @SuppressWarnings("unchecked") private static List<Object> list(Object o) { return (List<Object>) o; }
+    @SuppressWarnings("unchecked") private static Map<Object, Object> map(Object o) { return (Map<Object, Object>) o; }
+
     @Override public Object call(String name, Object[] a, Gml.Ctx c) {
         if (a == null) for (int i = 0; i < sprites.size(); i++) if (sprites.get(i).name.equals(name)) return (double) i;
         if (a == null) for (Obj t : templates) if (t.name.equals(name)) return name;
@@ -398,6 +420,18 @@ final class GameView extends View implements Gml.Host {
         }
         paint.setStyle(Paint.Style.FILL);
         switch (name) {
+            case "ds_list_create": return new ArrayList<Object>();
+            case "ds_list_add": for (int i = 1; i < a.length; i++) list(a[0]).add(a[i]); return 0.0;
+            case "ds_list_size": return (double) list(a[0]).size();
+            case "ds_list_find_value": return list(a[0]).get((int) Gml.num(a[1]));
+            case "ds_map_create": return new HashMap<Object, Object>();
+            case "ds_map_set": map(a[0]).put(a[1], a[2]); return 0.0;
+            case "ds_map_find_value": { Object v = map(a[0]).get(a[1]); return v == null ? 0.0 : v; }
+            case "ds_map_exists": return map(a[0]).containsKey(a[1]) ? 1.0 : 0.0;
+            case "ini_open": ini = String.valueOf(a[0]); return 0.0;
+            case "ini_close": ini = ""; return 0.0;
+            case "ini_write_real": store().edit().putString(ini + "/" + a[0] + "/" + a[1], String.valueOf(Gml.num(a[2]))).apply(); return 0.0;
+            case "ini_read_real": return Double.parseDouble(store().getString(ini + "/" + a[0] + "/" + a[1], String.valueOf(Gml.num(a[2]))));
             case "abs": return Math.abs(Gml.num(a[0]));
             case "floor": return Math.floor(Gml.num(a[0]));
             case "ceil": return Math.ceil(Gml.num(a[0]));

@@ -54,6 +54,19 @@ final class Rooms {
         return insert(yy, "layers", "{\"$GMRInstanceLayer\":\"\",\"%Name\":\"" + name + "\",\"depth\":" + depth + ",\"effectEnabled\":true,\"effectType\":null,\"gridX\":32,\"gridY\":32,\"hierarchyFrozen\":false,\"inheritLayerDepth\":false,\"inheritLayerSettings\":false,\"inheritSubLayers\":true,\"inheritVisibility\":true,\"instances\":[],\"layers\":[],\"name\":\"" + name + "\",\"properties\":[],\"resourceType\":\"GMRInstanceLayer\",\"resourceVersion\":\"2.0\",\"userdefinedDepth\":false,\"visible\":true,},");
     }
 
+    static String addTyped(String yy, String type, String name, int depth, long colour) {
+        String s = addLayer(yy, name, depth);
+        int[] b = layer(s, name);
+        String block = s.substring(b[0], b[1]).replace("GMRInstanceLayer", "GMR" + type + "Layer");
+        if (!type.equals("Instance")) block = block.replace("\"instances\":[],", "");
+        String extra = type.equals("Background") ? "\"animationFPS\":15.0,\"animationSpeedType\":0,\"colour\":" + colour + ",\"hspeed\":0.0,\"htiled\":false,\"spriteId\":null,\"stretch\":false,\"vspeed\":0.0,\"vtiled\":false,\"x\":0,\"y\":0,"
+                : type.equals("Tile") ? "\"tiles\":{\"SerialiseHeight\":0,\"SerialiseWidth\":0,\"TileCompressedData\":[],\"TileDataFormat\":1,},\"tilesetId\":null,\"x\":0,\"y\":0,"
+                : type.equals("Path") ? "\"colour\":4278190335,\"pathId\":null,"
+                : type.equals("Asset") ? "\"assets\":[]," : "";
+        block = block.replace("\"depth\":", extra + "\"depth\":");
+        return s.substring(0, b[0]) + block + s.substring(b[1]);
+    }
+
     static String removeLayer(String yy, String name) {
         // после каждого удаления смещения меняются, поэтому читаем заново
         for (boolean found = true; found; ) {

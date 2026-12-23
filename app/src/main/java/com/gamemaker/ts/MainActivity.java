@@ -16,7 +16,7 @@ import java.util.zip.ZipOutputStream;
 
 /** Интерфейс в стиле GameMaker. Всё создаётся кодом. */
 public class MainActivity extends Activity {
-    private static final int IMPORT = 1, EXPORT = 2, PNG = 3, SOUND = 4;
+    private static final int IMPORT = 1, EXPORT = 2, PNG = 3, SOUND = 4, DESK = 5;
     private int editFrame;
     private String soundName;
     private final Map<File, Workspace.Win> spriteWins = new HashMap<>();
@@ -50,7 +50,7 @@ public class MainActivity extends Activity {
     /** Уменьшает весь интерфейс: кнопки, текст и окна. */
     @Override protected void attachBaseContext(android.content.Context base) {
         android.content.res.Configuration c = new android.content.res.Configuration(base.getResources().getConfiguration());
-        float k = 0.8f;
+        float k = base.getSharedPreferences("settings", 0).getFloat("scale", 0.8f);
         c.densityDpi = Math.round(c.densityDpi * k);
         c.screenWidthDp = Math.round(c.screenWidthDp / k);
         c.screenHeightDp = Math.round(c.screenHeightDp / k);
@@ -108,14 +108,15 @@ public class MainActivity extends Activity {
 
     private void fileMenu(View anchor) {
         PopupMenu m = new PopupMenu(this, anchor);
-        String[] items = project == null ? new String[]{"New Project", "Import Project", "Exit"}
-                : new String[]{"New Project", "Open Project", "Import Project", "Save Project", "Export Project", "Backup", "Restore Backup", "Exit"};
+        String[] items = project == null ? new String[]{"New Project", "Import Project", "Settings", "Exit"}
+                : new String[]{"New Project", "Open Project", "Import Project", "Save Project", "Export Project", "Backup", "Restore Backup", "Settings", "Exit"};
         for (String s : items) m.getMenu().add(s);
         m.setOnMenuItemClickListener(i -> {
             String s = i.getTitle().toString();
             if (!save()) return true;
             if (s.startsWith("New")) newProject();
             else if (s.startsWith("Open")) showStart();
+            else if (s.startsWith("Settings")) settings();
             else if (s.startsWith("Import")) importZip();
             else if (s.startsWith("Save")) say("Проект сохранён");
             else if (s.startsWith("Export")) exportZip();
@@ -133,30 +134,359 @@ public class MainActivity extends Activity {
         docs.clear();
         LinearLayout root = box(1, BG);
         root.setFitsSystemWindows(true);
+
         LinearLayout bar = box(0, Color.BLACK);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.drawable.icon);
+        bar.addView(logo, new LinearLayout.LayoutParams(dp(28), dp(28)));
         TextView file = key("File", Color.BLACK, () -> {});
         file.setOnClickListener(this::fileMenu);
         bar.addView(file);
-        bar.addView(label("GameMaker TS", TEXT, 16));
+        bar.addView(key("Layouts", Color.BLACK, this::showLayouts));
+        bar.addView(key("Help", Color.BLACK, this::help));
+        bar.addView(key("\u2699 Настройки", Color.BLACK, this::settings));
+        bar.addView(label("GameMaker TS 0.15", TEXT, 14), new LinearLayout.LayoutParams(0, -2, 1));
         root.addView(bar);
-        root.addView(label("GET STARTED", TEAL, 16));
+
+        LinearLayout body = box(0, BG);
+        LinearLayout left = box(1, BG), right = box(1, BG);
+        left.setPadding(dp(8), dp(4), dp(8), 0);
+
+        left.addView(label("GET STARTED", TEAL, 16));
         LinearLayout row = box(0, BG);
-        add(row, key("New", KEY, this::newProject), 0, -2, 1);
-        add(row, key("Import", KEY, this::importZip), 0, -2, 1);
-        root.addView(row);
-        add(root, key("🎮  Раскладки управления", KEY, this::showLayouts), -1, -2, 0);
-        root.addView(label("RECENT PROJECTS", TEAL, 16));
+        add(row, key("New", Color.BLACK, this::newProject), 0, dp(40), 1);
+        add(row, key("Open", Color.BLACK, this::openDialog), 0, dp(40), 1);
+        add(row, key("Import", Color.BLACK, this::importZip), 0, dp(40), 1);
+        add(row, key("Tutorials", Color.BLACK, this::help), 0, dp(40), 1);
+        left.addView(row);
+
+        left.addView(label("RECENT PROJECTS", TEAL, 16));
         LinearLayout list = box(1, BG);
-        File[] all = projects.listFiles(File::isDirectory);
-        if (all != null) {
-            Arrays.sort(all, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
-            for (File p : all) add(list, key("◆  " + p.getName(), PANEL, () -> openProject(p)), -1, dp(48), 0);
-        }
+        for (File p : recent()) add(list, key("\u25C6   " + p.getName(), PANEL, () -> openProject(p)), -1, dp(52), 0);
         if (list.getChildCount() == 0) list.addView(label("Проектов пока нет. Нажмите New.", TEXT, 14));
-        ScrollView s = new ScrollView(this);
-        s.addView(list);
-        root.addView(s);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(list);
+        left.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        tile(right, "Новая игра", 0xff5b3a8e, this::newProject);
+        tile(right, "Управление", 0xff1f6f78, this::showLayouts);
+        tile(right, "Справка GML", 0xff9a5b24, this::help);
+
+        body.addView(left, new LinearLayout.LayoutParams(0, -1, 2.4f));
+        body.addView(right, new LinearLayout.LayoutParams(0, -1, 1));
+        root.addView(body, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(root);
+    }
+
+    private File[] recent() {
+        File[] all = projects.listFiles(File::isDirectory);
+        if (all == null) return new File[0];
+        Arrays.sort(all, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
+        return all;
+    }
+
+    private void tile(LinearLayout parent, String text, int color, Runnable action) {
+        TextView t = key(text, color, action);
+        t.setTextSize(20);
+        t.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, 0, 1);
+        p.setMargins(dp(8), dp(4), dp(8), dp(4));
+        parent.addView(t, p);
+    }
+
+    private void openDialog() {
+        File[] all = recent();
+        if (all.length == 0) { say("Проектов пока нет"); return; }
+        String[] names = new String[all.length];
+        for (int k = 0; k < all.length; k++) names[k] = all[k].getName();
+        new AlertDialog.Builder(this).setTitle("Open Project")
+                .setItems(names, (d, w) -> openProject(all[w])).show();
+    }
+
+    private void help() {
+        new AlertDialog.Builder(this).setTitle("Справка GML")
+                .setMessage("Движение:\nif (keyboard_check(vk_left)) x -= 6;\n\n"
+                        + "Рисование:\ndraw_set_color(c_green);\ndraw_rectangle(x, y, x + 64, y + 64, false);\n\n"
+                        + "Структура:\nvar p = { hp: 10, speed: 4 };\np.hp -= 1;")
+                .setPositiveButton("OK", null).show();
+    }
+
+    private void openTiles(File file, int w, int h) {
+        Tiles t = Tiles.load(base(), file);
+        if (t.sheet != null) { tileEditor(t, file, w, h); return; }
+        String[] names = new File(base(), "sprites").list();
+        if (names == null || names.length == 0) { say("Сначала импортируйте спрайт с картинкой тайлов"); return; }
+        new AlertDialog.Builder(this).setTitle("Картинка тайлов (спрайт)").setItems(names, (d, i) -> {
+            String[] sizes = {"16", "32", "64"};
+            new AlertDialog.Builder(this).setTitle("Размер тайла").setItems(sizes, (d2, k) -> {
+                t.use(base(), names[i], Integer.parseInt(sizes[k]));
+                t.cells.clear();
+                if (t.sheet == null || t.sheet.getWidth() < t.size || t.sheet.getHeight() < t.size) say("Картинка меньше тайла или не найдена");
+                else tileEditor(t, file, w, h);
+            }).show();
+        }).show();
+    }
+
+    private void tileEditor(Tiles t, File file, int w, int h) {
+        Dialog d = new Dialog(this, android.R.style.Theme_Material_NoActionBar_Fullscreen);
+        LinearLayout root = box(1, BG), bar = box(0, Color.BLACK);
+        Tiles.Editor editor = new Tiles.Editor(this, t, w, h);
+        TextView mode = key("Кисть", KEY, () -> {});
+        mode.setOnClickListener(v -> { editor.erase = !editor.erase; mode.setText(editor.erase ? "Ластик" : "Кисть"); });
+        add(bar, mode, 0, -2, 1);
+        add(bar, key("Сохранить", GREEN, () -> {
+            try { put(file, t.save()); d.dismiss(); }
+            catch (IOException e) { say("Ошибка: " + e.getMessage()); }
+        }), 0, -2, 1);
+        add(bar, key("Отмена", KEY, d::dismiss), 0, -2, 1);
+        root.addView(bar);
+        root.addView(editor, new LinearLayout.LayoutParams(-1, 0, 1));
+        d.setContentView(root);
+        d.show();
+    }
+
+    private void settings() {
+        new AlertDialog.Builder(this).setTitle("Настройки")
+                .setItems(new String[]{"Размер интерфейса", "Фон рабочего стола"}, (d, k) -> {
+                    if (k == 0) sizeSettings(); else deskSettings();
+                }).show();
+    }
+
+    private void deskSettings() {
+        String[] names = {"Стандартный", "Тёмный", "Синий", "Зелёный", "Фиолетовый", "Своя картинка"};
+        new AlertDialog.Builder(this).setTitle("Фон рабочего стола").setItems(names, (d, k) -> {
+            if (k == 5) startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE), DESK);
+            else setDesk(k);
+        }).show();
+    }
+
+    private void setDesk(int k) {
+        getSharedPreferences("settings", 0).edit().putInt("desk", k).apply();
+        if (space != null) space.applyDesk();
+    }
+
+    private void sizeSettings() {
+        String[] names = {"Очень мелкий", "Мелкий", "Обычный", "Крупный", "Очень крупный"};
+        float[] values = {0.6f, 0.7f, 0.8f, 0.9f, 1.0f};
+        float now = getSharedPreferences("settings", 0).getFloat("scale", 0.8f);
+        int at = 2;
+        for (int k = 0; k < values.length; k++) if (Math.abs(values[k] - now) < 0.01f) at = k;
+        new AlertDialog.Builder(this).setTitle("Размер интерфейса")
+                .setSingleChoiceItems(names, at, (d, k) -> {
+                    d.dismiss();
+                    if (!save()) return;
+                    getSharedPreferences("settings", 0).edit().putFloat("scale", values[k]).commit();
+                    recreate();
+                }).setNegativeButton("Отмена", null).show();
+    }
+
+    /** Редактор кода с полосой готовых строк. */
+    private View withSnippets(EditText e) {
+        String[][] items = {
+                {"if", "if () {\n    \n}\n"},
+                {"влево", "if (keyboard_check(vk_left)) x -= 6;\n"},
+                {"вправо", "if (keyboard_check(vk_right)) x += 6;\n"},
+                {"прыжок", "if (keyboard_check_pressed(vk_space)) y -= 40;\n"},
+                {"спрайт", "draw_self();\n"},
+                {"текст", "draw_text(16, 16, \"Привет\");\n"},
+                {"повтор", "for (var i = 0; i < 10; i++) {\n    \n}\n"},
+                {"{ }", "{\n    \n}"}, {"( )", "()"}, {";", ";"}};
+        LinearLayout strip = box(0, PANEL);
+        add(strip, key("\u26A1 Когда \u2192 Сделать", GREEN, () -> visual(e)), -2, -2, 0);
+        for (String[] item : items) add(strip, key(item[0], KEY, () -> insert(e, item[1])), -2, -2, 0);
+        HorizontalScrollView scroll = new HorizontalScrollView(this);
+        scroll.addView(strip);
+        LinearLayout column = box(1, BG);
+        column.addView(scroll, new LinearLayout.LayoutParams(-1, -2));
+        assist(e, column, strip);
+        column.addView(e, new LinearLayout.LayoutParams(-1, 0, 1));
+        return column;
+    }
+
+    private void insert(EditText e, String code) {
+        int a = Math.max(0, e.getSelectionStart()), b = Math.max(0, e.getSelectionEnd());
+        e.getText().replace(Math.min(a, b), Math.max(a, b), code);
+        e.requestFocus();
+    }
+
+    /** Два нажатия: условие и действие, в код вставляется обычный GML. */
+    private void visual(EditText e) {
+        String[] when = {"Всегда", "Нажато влево", "Нажато вправо", "Нажато вверх", "Нажато вниз", "Нажат пробел", "Касаюсь obj_player"};
+        String[] tests = {"", "keyboard_check(vk_left)", "keyboard_check(vk_right)", "keyboard_check(vk_up)",
+                "keyboard_check(vk_down)", "keyboard_check_pressed(vk_space)", "place_meeting(x, y, obj_player)"};
+        String[] what = {"Идти влево", "Идти вправо", "Идти вверх", "Идти вниз", "Удалить себя", "Начать рум заново"};
+        String[] code = {"x -= 6;", "x += 6;", "y -= 6;", "y += 6;", "instance_destroy();", "room_restart();"};
+        new AlertDialog.Builder(this).setTitle("Когда (вставляйте в событие Шаг)").setItems(when, (d, i) ->
+                new AlertDialog.Builder(this).setTitle(when[i] + " \u2192 сделать").setItems(what, (d2, k) ->
+                        insert(e, (tests[i].isEmpty() ? code[k] : "if (" + tests[i] + ") " + code[k]) + "\n")).show()).show();
+    }
+
+    private final Map<File, ArrayDeque<String>> roomFuture = new HashMap<>();
+    private final android.os.Handler timer = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable autosave = new Runnable() {
+        @Override public void run() {
+            if (project != null && save()) autoCopy();
+            timer.postDelayed(this, 600000);
+        }
+    };
+
+    /** Копия раз в 10 минут, хранятся 6 последних. Восстановление: Файл, Restore Backup. */
+    private void autoCopy() {
+        File dir = backups();
+        dir.mkdirs();
+        String prefix = "auto-" + project.getName() + "-";
+        File out = new File(dir, prefix + System.currentTimeMillis() + ".zip");
+        try (ZipOutputStream z = new ZipOutputStream(new FileOutputStream(out))) { Project.zip(project, "", z); }
+        catch (IOException e) { out.delete(); say("Автокопия не создана: " + e.getMessage()); return; }
+        File[] old = dir.listFiles((d, n) -> n.startsWith(prefix));
+        if (old == null) return;
+        Arrays.sort(old);
+        for (int k = 0; k < old.length - 6; k++) old[k].delete();
+    }
+
+    private void search() {
+        ask("Поиск по коду", "", word -> {
+            if (!save()) return;
+            List<String> paths = new ArrayList<>(), found = new ArrayList<>();
+            List<File> files = new ArrayList<>();
+            Project.list(base(), "", paths);
+            for (String path : paths) {
+                if (!path.endsWith(".gml") && !path.endsWith(".yy")) continue;
+                try {
+                    String[] rows = text(new File(base(), path)).split("\n");
+                    for (int k = 0; k < rows.length && found.size() < 100; k++)
+                        if (rows[k].toLowerCase(Locale.ROOT).contains(word.toLowerCase(Locale.ROOT))) {
+                            found.add(path + " : " + (k + 1));
+                            files.add(new File(base(), path));
+                            if (path.endsWith(".yy")) break;
+                        }
+                } catch (IOException ignored) { }
+            }
+            if (found.isEmpty()) say("Не найдено: " + word);
+            else new AlertDialog.Builder(this).setTitle("Найдено: " + found.size())
+                    .setItems(found.toArray(new String[0]), (d, i) -> openFile(files.get(i))).show();
+        });
+    }
+
+    private void copyAsset(String id, String fresh) {
+        String folder = id.substring(0, id.indexOf('/')), old = id.substring(id.indexOf('/') + 1);
+        File from = new File(base(), id), to = new File(base(), folder + "/" + fresh), yyp = GmFormat.findYyp(project);
+        if (to.exists() || !save()) { say("Такое имя уже есть"); return; }
+        try {
+            String registered = yyp == null ? null : GmFormat.register(text(yyp), folder, fresh);
+            List<String> paths = new ArrayList<>();
+            Project.list(from, "", paths);
+            for (String path : paths) {
+                String target = path.equals(old + ".yy") ? fresh + ".yy" : path.equals(old + ".gml") ? fresh + ".gml" : path;
+                File out = new File(to, target);
+                out.getParentFile().mkdirs();
+                Sprites.copy(new File(from, path), out);
+                if (target.equals(fresh + ".yy")) put(out, text(out)
+                        .replaceAll("(\"(?:%Name|name)\"\\s*:\\s*)\"" + old + "\"", "$1\"" + fresh + "\"")
+                        .replace(folder + "/" + old + "/" + old + ".yy", folder + "/" + fresh + "/" + fresh + ".yy"));
+                if (target.equals(fresh + ".gml")) put(out, text(out).replace("function " + old + "(", "function " + fresh + "("));
+            }
+            if (yyp != null) put(yyp, registered);
+            drawAssets();
+        } catch (IOException e) { Project.delete(to); say("Ошибка: " + e.getMessage()); }
+    }
+
+    /** Отмена, повтор, подсказки и проверка синтаксиса для редактора кода. */
+    private void assist(EditText e, LinearLayout column, LinearLayout strip) {
+        ArrayDeque<String> undo = new ArrayDeque<>(), redo = new ArrayDeque<>();
+        boolean[] busyText = {false};
+        long[] last = {0};
+        java.util.function.BiConsumer<ArrayDeque<String>, ArrayDeque<String>> step = (from, to) -> {
+            if (from.isEmpty()) return;
+            to.push(e.getText().toString());
+            busyText[0] = true;
+            int at = e.getSelectionStart();
+            e.setText(from.pop());
+            e.setSelection(Math.max(0, Math.min(at, e.length())));
+            busyText[0] = false;
+            last[0] = 0;
+        };
+        add(strip, key("\u21B6", KEY, () -> step.accept(undo, redo)), -2, -2, 0);
+        add(strip, key("\u21B7", KEY, () -> step.accept(redo, undo)), -2, -2, 0);
+        LinearLayout hints = box(0, BG);
+        TextView problem = label("", 0xffff8080, 11);
+        HorizontalScrollView scroll = new HorizontalScrollView(this);
+        scroll.addView(hints);
+        column.addView(scroll, new LinearLayout.LayoutParams(-1, -2));
+        column.addView(problem);
+        List<String> words = new ArrayList<>(Arrays.asList("keyboard_check", "keyboard_check_pressed", "draw_self", "draw_text", "draw_sprite",
+                "draw_rectangle", "draw_circle", "draw_set_color", "instance_create_layer", "instance_destroy", "place_meeting", "room_goto",
+                "room_restart", "audio_play_sound", "irandom_range", "point_direction", "ds_list_create", "ds_map_create", "ini_write_real", "ini_read_real"));
+        for (String folder : new String[]{"objects", "sprites", "sounds", "rooms"}) {
+            String[] names = new File(base(), folder).list();
+            if (names != null) Collections.addAll(words, names);
+        }
+        Runnable check = () -> {
+            android.text.Editable t = e.getText();
+            for (Object o : t.getSpans(0, t.length(), android.text.style.BackgroundColorSpan.class)) t.removeSpan(o);
+            try { Gml.parse(t.toString()); problem.setText(""); }
+            catch (Gml.LineError x) {
+                problem.setText(x.getMessage());
+                String[] rows = t.toString().split("\n", -1);
+                int at = 0, k = 0;
+                for (; k < x.line - 1 && k < rows.length - 1; k++) at += rows[k].length() + 1;
+                t.setSpan(new android.text.style.BackgroundColorSpan(0x66ff3030), at, at + rows[k].length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+        };
+        e.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {
+                if (busyText[0] || System.currentTimeMillis() - last[0] < 700) return;
+                last[0] = System.currentTimeMillis();
+                undo.push(s.toString());
+                redo.clear();
+                if (undo.size() > 60) undo.removeLast();
+            }
+            public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            public void afterTextChanged(android.text.Editable t) {
+                e.removeCallbacks(check);
+                e.postDelayed(check, 900);
+                hints.removeAllViews();
+                int end = Math.max(0, e.getSelectionStart()), from = end;
+                while (from > 0 && (Character.isLetterOrDigit(t.charAt(from - 1)) || t.charAt(from - 1) == '_')) from--;
+                if (end - from < 2) return;
+                String typed = t.subSequence(from, end).toString();
+                int start = from;
+                for (String word : words)
+                    if (word.startsWith(typed) && !word.equals(typed))
+                        add(hints, key(word, KEY, () -> e.getText().replace(start, Math.max(start, e.getSelectionStart()), word)), -2, -2, 0);
+            }
+        });
+        check.run();
+    }
+
+    private interface NewLayer { void make(String type, String name, long colour); }
+
+    /** Окно выбора типа слоя. */
+    private void layerDialog(List<String> used, NewLayer done) {
+        String[][] types = {{"\u25A3", "Background", "Backgrounds"}, {"\u25CF", "Instance", "Instances"}, {"\u25C6", "Tile", "Tiles"},
+                {"\u21B1", "Path", "Paths"}, {"\u229E", "Asset", "Assets"}, {"\u2726", "Effect", "Effects"}, {"\u2750", "UI", "UI"}};
+        LinearLayout grid = box(1, PANEL);
+        AlertDialog d = new AlertDialog.Builder(this).setTitle("Create Layer").setView(grid).create();
+        LinearLayout row = null;
+        for (int k = 0; k < types.length; k++) {
+            if (k % 4 == 0) { row = box(0, PANEL); grid.addView(row); }
+            String[] t = types[k];
+            TextView cell = key(t[0] + "\n" + t[1], KEY, () -> {
+                int n = 1;
+                while (used.contains(t[2] + "_" + n)) n++;
+                String name = t[2] + "_" + n;
+                d.dismiss();
+                if (!t[1].equals("Background")) { done.make(t[1], name, 0); return; }
+                String[] names = {"Чёрный", "Небо", "Трава", "Белый"};
+                long[] abgr = {0xff000000L, 0xffebce87L, 0xff3c8c3cL, 0xffffffffL};
+                new AlertDialog.Builder(this).setTitle("Цвет фона")
+                        .setItems(names, (x, w) -> done.make(t[1], name, abgr[w])).show();
+            });
+            cell.setGravity(Gravity.CENTER);
+            add(row, cell, dp(92), dp(80), 0);
+        }
+        d.show();
     }
 
     private void ask(String title, String value, java.util.function.Consumer<String> done) {
@@ -268,6 +598,8 @@ public class MainActivity extends Activity {
         add(bar, file, -2, -2, 0);
         add(bar, key("Создать", PANEL, this::newAsset), -2, -2, 0);
         add(bar, key("Закрыть окна", PANEL, () -> { if (save()) { space.closeAll(); docs.clear(); } }), -2, -2, 0);
+        add(bar, key("Порядок", PANEL, () -> { showPage(""); space.arrange(); }), -2, -2, 0);
+        add(bar, key("\uD83D\uDD0D", KEY, this::search), -2, -2, 0);
         add(bar, key("⌂", KEY, this::showStart), -2, -2, 0);
         add(bar, key("💾", KEY, () -> { if (save()) say("Проект сохранён"); }), -2, -2, 0);
         add(bar, key("▶", GREEN, this::run), -2, -2, 0);
@@ -351,6 +683,10 @@ public class MainActivity extends Activity {
                 row.setText("•  " + name);
                 row.setCompoundDrawables(drawable, null, null, null);
             }
+            if (id.matches("(objects|sprites|scripts)/\\w+")) row.setOnLongClickListener(v -> {
+                ask("Копия: " + name, name + "_copy", fresh -> copyAsset(id, fresh));
+                return true;
+            });
             add(assets, row, -1, -2, 0);
         }
     }
@@ -578,13 +914,16 @@ public class MainActivity extends Activity {
                 add(row, key("✕", PANEL, () -> confirm("Удалить слой " + layer + " и объекты на нём?", () -> editRoom(id, yy, s -> Rooms.removeLayer(s, layer)))), -2, -2, 0);
                 side.addView(row);
             }
-            add(side, key("⊕ Слой", KEY, () -> {
-                int n = 1;
-                while (layers.contains("Instances_" + n)) n++;
-                String fresh = "Instances_" + n;
-                activeLayer = fresh;
-                editRoom(id, yy, s -> Rooms.addLayer(s, fresh, -100 * layers.size()));
-            }), -1, -2, 0);
+            add(side, key("\u2295 Create Layer", KEY, () -> layerDialog(layers, (newType, newName, newColour) -> {
+                activeLayer = newName;
+                if (newType.equals("Tile")) Tiles.file(yy.getParentFile(), newName).delete();
+                editRoom(id, yy, s -> Rooms.addTyped(s, newType, newName, -100 * layers.size(), newColour));
+            })), -1, -2, 0);
+            if (activeLayer != null && Tiles.isTileLayer(text, activeLayer)) {
+                String tileLayer = activeLayer;
+                int tileRoomW = Rooms.size(text, "Width", 1366), tileRoomH = Rooms.size(text, "Height", 768);
+                add(side, key("Рисовать тайлы", GREEN, () -> openTiles(Tiles.file(yy.getParentFile(), tileLayer), tileRoomW, tileRoomH)), -1, -2, 0);
+            }
             TextView[] pick = new TextView[1];
             pick[0] = key("Ставить: " + (chosen[0] == null ? "нет объектов" : chosen[0]), KEY, () ->
                     new AlertDialog.Builder(this).setTitle("Объект").setItems(list, (d, i) -> {
@@ -608,7 +947,13 @@ public class MainActivity extends Activity {
             add(tools, key("↶", KEY, () -> {
                 ArrayDeque<String> past = roomHistory.get(yy);
                 if (past == null || past.isEmpty()) { say("Отменять нечего"); return; }
-                try { put(yy, past.pop()); showPage(id); }
+                try { roomFuture.computeIfAbsent(yy, k -> new ArrayDeque<>()).push(text(yy)); put(yy, past.pop()); showPage(id); }
+                catch (IOException e) { say("Ошибка: " + e.getMessage()); }
+            }), 0, -2, 1);
+            add(tools, key("\u21B7", KEY, () -> {
+                ArrayDeque<String> next = roomFuture.get(yy);
+                if (next == null || next.isEmpty()) { say("Повторять нечего"); return; }
+                try { roomHistory.computeIfAbsent(yy, k -> new ArrayDeque<>()).push(text(yy)); put(yy, next.pop()); showPage(id); }
                 catch (IOException e) { say("Ошибка: " + e.getMessage()); }
             }), 0, -2, 1);
             add(tools, key("−", KEY, () -> view[0].zoom(0.8f)), 0, -2, 1);
@@ -635,6 +980,7 @@ public class MainActivity extends Activity {
     private void remember(File yy) throws IOException {
         ArrayDeque<String> past = roomHistory.computeIfAbsent(yy, k -> new ArrayDeque<>());
         past.push(text(yy));
+        roomFuture.remove(yy);
         if (past.size() > 30) past.removeLast();
     }
 
@@ -781,13 +1127,7 @@ public class MainActivity extends Activity {
             add(left, label("Имя:", TEXT, 11), -1, -2, 0);
             add(left, label(dir.getName(), TEXT, 12), -1, -2, 0);
             add(left, label("Изображение:  Ш: " + width + "  В: " + height + " px", TEXT, 11), -1, -2, 0);
-            add(left, key("Изменить размер", KEY, () -> number("Ширина", width, a -> number("Высота", height, b -> {
-                int nw = Math.round(a), nh = Math.round(b);
-                if (nw < 1 || nh < 1 || nw > 256 || nh > 256) { say("Размер от 1 до 256"); return; }
-                Bitmap out = Bitmap.createBitmap(nw, nh, Bitmap.Config.ARGB_8888);
-                new Canvas(out).drawBitmap(frames.get(0), 0, 0, null);
-                replaceImage(dir, out);
-            }))), -1, -2, 0);
+            add(left, key("Изменить размер", KEY, () -> resizeDialog(dir)), -1, -2, 0);
             add(left, key("Редактировать", KEY, () -> { editFrame = at[0]; editSprite(dir, PixelView.PEN); }), -1, -2, 0);
             add(left, key("+ Кадр", KEY, () -> {
                 try { Sprites.addFrame(dir); fillSprite(w, dir); }
@@ -877,9 +1217,120 @@ public class MainActivity extends Activity {
         if (dir == null || project == null) return;
         try (InputStream in = getContentResolver().openInputStream(uri)) {
             Bitmap b = BitmapFactory.decodeStream(in);
-            if (b == null || b.getWidth() > 256 || b.getHeight() > 256) { say("Нужен PNG до 256x256"); return; }
-            replaceImage(dir, b);
+            if (b == null) { say("Не удалось открыть картинку"); return; }
+            float k = Math.min(1f, 256f / Math.max(b.getWidth(), b.getHeight()));
+            if (k < 1) b = Bitmap.createScaledBitmap(b, Math.max(1, Math.round(b.getWidth() * k)), Math.max(1, Math.round(b.getHeight() * k)), true);
+            List<File> order = Sprites.ordered(dir);
+            if (order.size() == 1) replaceImage(dir, b);
+            else { // несколько кадров: картинка подгоняется под размер спрайта и заменяет выбранный
+                File frame = order.get(Math.min(editFrame, order.size() - 1));
+                Bitmap old = Sprites.picture(dir);
+                Bitmap fit = Bitmap.createScaledBitmap(b, old.getWidth(), old.getHeight(), true);
+                File[] layers = Sprites.frames(new File(dir, "layers/" + frame.getName().replace(".png", "")));
+                if (layers.length != 1) { say("Импорт только для одного слоя"); return; }
+                Sprites.png(fit, frame);
+                Sprites.png(fit, layers[0]);
+                drawAssets();
+            }
+            if (page.equals("sprites/" + dir.getName())) editSprite(dir, PixelView.PEN);
         } catch (IOException e) { say("Ошибка: " + e.getMessage()); }
+    }
+
+    private void play(File dir) {
+        float fps = 30;
+        try { fps = Float.parseFloat(Rooms.find(text(new File(dir, dir.getName() + ".yy")), "\"playbackSpeed\"\\s*:\\s*([\\d.]+)", "30")); }
+        catch (IOException ignored) { }
+        android.graphics.drawable.AnimationDrawable film = new android.graphics.drawable.AnimationDrawable();
+        for (File f : Sprites.ordered(dir)) {
+            android.graphics.drawable.BitmapDrawable frame = new android.graphics.drawable.BitmapDrawable(getResources(), BitmapFactory.decodeFile(f.getPath()));
+            frame.setFilterBitmap(false);
+            film.addFrame(frame, Math.max(16, Math.round(1000 / Math.max(1, fps))));
+        }
+        ImageView view = new ImageView(this);
+        view.setMinimumHeight(dp(220));
+        view.setImageDrawable(film);
+        new AlertDialog.Builder(this).setTitle("Анимация").setView(view).setPositiveButton("Закрыть", null).show();
+        view.post(film::start);
+    }
+
+    /** Масштабировать изображение или изменить холст, сразу во всех кадрах. */
+    private void resizeDialog(File dir) {
+        Bitmap old = Sprites.picture(dir);
+        int ow = old.getWidth(), oh = old.getHeight();
+        LinearLayout form = box(1, PANEL);
+        form.setPadding(dp(12), dp(4), dp(12), dp(4));
+        form.addView(label("Текущий: " + ow + " x " + oh, TEXT, 13));
+        RadioGroup mode = new RadioGroup(this);
+        String[] modes = {"Масштабировать изображение", "Изменить размер холста"};
+        for (int k = 0; k < 2; k++) { RadioButton r = new RadioButton(this); r.setId(k + 1); r.setText(modes[k]); mode.addView(r); }
+        mode.check(1);
+        form.addView(mode);
+        EditText width = new EditText(this), height = new EditText(this);
+        LinearLayout sizes = box(0, PANEL);
+        for (EditText e : new EditText[]{width, height}) {
+            e.setInputType(InputType.TYPE_CLASS_NUMBER);
+            e.setText(String.valueOf(e == width ? ow : oh));
+            sizes.addView(label(e == width ? "Ширина" : "Высота", TEXT, 12));
+            sizes.addView(e, new LinearLayout.LayoutParams(0, -2, 1));
+        }
+        form.addView(sizes);
+        CheckBox ratio = new CheckBox(this), smooth = new CheckBox(this);
+        ratio.setText("Сохранить соотношение сторон");
+        smooth.setText("Сглаживание (интерполяция)");
+        ratio.setChecked(true);
+        form.addView(ratio);
+        form.addView(smooth);
+        form.addView(label("Привязка холста", TEXT, 12));
+        int[] anchor = {4};
+        TextView[] cells = new TextView[9];
+        String[] arrows = {"\u2196", "\u2191", "\u2197", "\u2190", "\u25CF", "\u2192", "\u2199", "\u2193", "\u2198"};
+        LinearLayout line = null;
+        for (int k = 0; k < 9; k++) {
+            if (k % 3 == 0) { line = box(0, PANEL); form.addView(line); }
+            int at = k;
+            cells[k] = key(arrows[k], k == 4 ? GREEN : KEY, () -> {
+                cells[anchor[0]].setBackgroundColor(KEY);
+                cells[at].setBackgroundColor(GREEN);
+                anchor[0] = at;
+            });
+            cells[k].setGravity(Gravity.CENTER);
+            add(line, cells[k], dp(40), dp(36), 0);
+        }
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(form);
+        new AlertDialog.Builder(this).setTitle("Изменить размер: " + dir.getName()).setView(scroll)
+                .setPositiveButton("Применить", (d, w) -> {
+                    try {
+                        int nw = Integer.parseInt(width.getText().toString()), nh = Integer.parseInt(height.getText().toString());
+                        if (ratio.isChecked()) { // меняли одну сторону: вторая считается сама
+                            if (nw != ow) nh = Math.round(nw * oh / (float) ow);
+                            else nw = Math.round(nh * ow / (float) oh);
+                        }
+                        if (nw < 1 || nh < 1 || nw > 256 || nh > 256) { say("Размер от 1 до 256"); return; }
+                        boolean scale = mode.getCheckedRadioButtonId() == 1;
+                        List<File> all = new ArrayList<>();
+                        for (File frame : Sprites.frames(dir)) {
+                            all.add(frame);
+                            Collections.addAll(all, Sprites.frames(new File(dir, "layers/" + frame.getName().replace(".png", ""))));
+                        }
+                        for (File f : all) {
+                            Bitmap src = BitmapFactory.decodeFile(f.getPath());
+                            Bitmap out = Bitmap.createBitmap(nw, nh, Bitmap.Config.ARGB_8888);
+                            if (scale) out = Bitmap.createScaledBitmap(src, nw, nh, smooth.isChecked());
+                            else new Canvas(out).drawBitmap(src, (nw - ow) * (anchor[0] % 3) / 2, (nh - oh) * (anchor[0] / 3) / 2, null);
+                            Sprites.png(out, f);
+                        }
+                        File yy = new File(dir, dir.getName() + ".yy");
+                        String s = text(yy);
+                        String[] keys = {"width", "height", "bbox_left", "bbox_top", "bbox_right", "bbox_bottom"};
+                        int[] values = {nw, nh, 0, 0, nw - 1, nh - 1};
+                        for (int k = 0; k < keys.length; k++) s = Sprites.set(s, keys[k], values[k]);
+                        put(yy, s);
+                        drawAssets();
+                        if (page.equals("sprites/" + dir.getName())) editSprite(dir, PixelView.PEN);
+                        else if (spriteWins.containsKey(dir)) fillSprite(spriteWins.get(dir), dir);
+                    } catch (IOException | NumberFormatException e) { say("Ошибка: " + e.getMessage()); }
+                }).setNegativeButton("Отменить", null).show();
     }
 
     private void replaceImage(File dir, Bitmap b) {
@@ -935,26 +1386,98 @@ public class MainActivity extends Activity {
                     drawAssets();
                 } catch (IOException e) { say("Не сохранено: " + e.getMessage()); }
             });
-            LinearLayout tools = box(0, PANEL), colors = box(0, PANEL);
-            String[] names = {"✏", "Ластик", "Заливка", "Маска", "Линия", "▭"};
-            for (int i = 0; i < names.length; i++) {
-                int tool = i;
-                add(tools, key(names[i], KEY, () -> view[0].tool = tool), 0, -2, 1);
+            PixelView pv = view[0];
+            LinearLayout side = box(1, PANEL), row = null;
+            side.addView(label("Кисти", TEXT, 13));
+            row = box(0, PANEL);
+            for (int k = 0; k < 8; k++) {
+                int size = k % 4 + 1;
+                boolean circle = k >= 4;
+                add(row, key((circle ? "\u25CF" : "\u25A0") + size, KEY, () -> { pv.brush = circle && size > 1 ? size + 2 : size; pv.round = circle; }), 0, -2, 1);
+                if (k % 4 == 3) { side.addView(row); row = box(0, PANEL); }
             }
-            add(tools, key("↶", KEY, () -> view[0].undo()), 0, -2, 1);
-            add(tools, key("Центр", KEY, () -> {
+            side.addView(label("Цвета", TEXT, 13));
+            TextView current = label("Текущий цвет", Color.BLACK, 12);
+            current.setBackgroundColor(Color.WHITE);
+            pv.color = Color.WHITE;
+            java.util.function.IntConsumer choose = v -> {
+                pv.color = v;
+                current.setBackgroundColor(v);
+                current.setTextColor(Color.green(v) > 128 ? Color.BLACK : Color.WHITE);
+            };
+            pv.picked = choose;
+            int[] palette = {Color.BLACK, 0xff555555, 0xffaaaaaa, Color.WHITE, Color.RED, 0xffff9800, Color.YELLOW, Color.GREEN,
+                    0xff1e7f34, Color.CYAN, Color.BLUE, 0xff2e3192, Color.MAGENTA, 0xff9c27b0, 0xff795548, 0xffffcc99};
+            for (int k = 0; k < palette.length; k++) {
+                int value = palette[k];
+                add(row, key("", value, () -> choose.accept(value)), 0, dp(30), 1);
+                if (k % 8 == 7) { side.addView(row); row = box(0, PANEL); }
+            }
+            side.addView(current);
+            side.addView(label("Панель инструментов", TEXT, 13));
+            String[] names = {"\u270F", "Ластик", "Заливка", "Маска", "Линия", "\u25AD", "\u25EF", "Пипетка"};
+            for (int k = 0; k < names.length; k++) {
+                int tool = k;
+                add(row, key(names[k], KEY, () -> pv.tool = tool), 0, -2, 1);
+                if (k % 4 == 3) { side.addView(row); row = box(0, PANEL); }
+            }
+            add(row, key("\u21B6", KEY, pv::undo), 0, -2, 1);
+            add(row, key("\u27F3", KEY, () -> pv.transform(1, 1, 90)), 0, -2, 1);
+            add(row, key("\u2194", KEY, () -> pv.transform(-1, 1, 0)), 0, -2, 1);
+            add(row, key("\u2195", KEY, () -> pv.transform(1, -1, 0)), 0, -2, 1);
+            side.addView(row);
+            row = box(0, PANEL);
+            add(row, key("Выделить", KEY, () -> pv.tool = PixelView.SELECT), 0, -2, 1);
+            add(row, key("Палочка", KEY, () -> pv.tool = PixelView.WAND), 0, -2, 1);
+            add(row, key("Стереть выд.", KEY, pv::clearSelected), 0, -2, 1);
+            add(row, key("T", KEY, () -> {
+                EditText input = new EditText(this);
+                input.setSingleLine();
+                input.setText(pv.text);
+                new AlertDialog.Builder(this).setTitle("Текст, затем коснитесь холста").setView(input)
+                        .setPositiveButton("OK", (d, w) -> { pv.text = input.getText().toString(); pv.tool = PixelView.TEXT; }).show();
+            }), 0, -2, 1);
+            side.addView(row);
+            add(side, key("\u25B6 Проиграть", KEY, () -> play(dir)), -1, -2, 0);
+            add(side, key("Вставить картинку", GREEN, () -> {
+                pngTarget = dir;
+                startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE), PNG);
+            }), -1, -2, 0);
+            add(side, key("Изменить размер", KEY, () -> resizeDialog(dir)), -1, -2, 0);
+            add(side, key("Origin по центру", KEY, () -> {
                 try {
                     String s = Sprites.set(text(yy), "xorigin", image.getWidth() / 2);
                     s = Sprites.set(s, "yorigin", image.getHeight() / 2);
                     put(yy, Sprites.set(s, "origin", 4));
-                    say("Origin по центру");
                 } catch (IOException e) { say("Ошибка: " + e.getMessage()); }
-            }), 0, -2, 1);
-            int[] palette = {Color.BLACK, Color.WHITE, Color.RED, 0xffff9800, Color.YELLOW, Color.GREEN, Color.BLUE, 0xff9c27b0, 0xff795548, 0xffffcc99};
-            for (int value : palette) add(colors, key("", value, () -> view[0].color = value), 0, dp(30), 1);
-            body.addView(tools);
-            body.addView(colors);
-            add(body, view[0], -1, 0, 1);
+            }), -1, -2, 0);
+
+            LinearLayout strip = box(0, BG);
+            add(strip, key("  \u2295  ", KEY, () -> {
+                try { Sprites.addFrame(dir); editFrame = order.size(); editSprite(dir, pv.tool); }
+                catch (IOException | RuntimeException e) { say("Ошибка: " + e.getMessage()); }
+            }), dp(48), dp(48), 0);
+            for (int k = 0; k < order.size(); k++) {
+                int index = k;
+                ImageView thumb = new ImageView(this);
+                thumb.setImageBitmap(BitmapFactory.decodeFile(order.get(k).getPath()));
+                thumb.setBackgroundColor(order.get(k).equals(frames[0]) ? GREEN : KEY);
+                thumb.setPadding(dp(4), dp(4), dp(4), dp(4));
+                thumb.setOnClickListener(v -> { editFrame = index; editSprite(dir, pv.tool); });
+                add(strip, thumb, dp(48), dp(48), 0);
+            }
+            HorizontalScrollView frameScroll = new HorizontalScrollView(this);
+            frameScroll.addView(strip);
+            ScrollView sideScroll = new ScrollView(this);
+            sideScroll.addView(side);
+            LinearLayout left = box(1, BG), main = box(0, BG);
+            add(left, pv, -1, 0, 1);
+            left.addView(label("Размер: " + image.getWidth() + " x " + image.getHeight() + "     Кадр "
+                    + (order.indexOf(frames[0]) + 1) + "/" + order.size(), TEXT, 12));
+            add(main, left, 0, -1, 1.3f);
+            add(main, sideScroll, 0, -1, 1);
+            body.addView(frameScroll);
+            add(body, main, -1, 0, 1);
             view[0].tool = startTool;
             if (!editable) say("Несколько слоёв: только просмотр");
             pages.put(id, body);
@@ -1109,7 +1632,7 @@ public class MainActivity extends Activity {
             space.focus(space.open("c:" + dir, "", 380, 260, null, null));
         });
         doc.editor = e;
-        doc.view = e;
+        doc.view = f.getName().endsWith(".gml") ? withSnippets(e) : e;
         doc.crlf = text.contains("\r\n");
         doc.original = e.getText().toString();
         return doc;
@@ -1168,8 +1691,8 @@ public class MainActivity extends Activity {
             d.dismiss();
             openFile(f);
             Doc doc = docs.get(f);
-            if (doc != null && doc.view instanceof EditText) {
-                EditText code = (EditText) doc.view;
+            if (doc != null && doc.editor != null) {
+                EditText code = doc.editor;
                 String[] rows = code.getText().toString().split("\n", -1);
                 int at = 0;
                 for (int k = 0; k < line - 1 && k < rows.length; k++) at += rows[k].length() + 1;
@@ -1338,7 +1861,8 @@ public class MainActivity extends Activity {
         startActivityForResult(i, EXPORT);
     }
 
-    @Override protected void onPause() { save(); super.onPause(); }
+    @Override protected void onPause() { timer.removeCallbacks(autosave); save(); super.onPause(); }
+    @Override protected void onResume() { super.onResume(); timer.postDelayed(autosave, 600000); }
 
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
@@ -1354,6 +1878,13 @@ public class MainActivity extends Activity {
         if (result != RESULT_OK || data == null || data.getData() == null) return;
         Uri uri = data.getData();
         if (request == PNG) { importPng(uri); return; }
+        if (request == DESK) {
+            try (InputStream in = getContentResolver().openInputStream(uri)) {
+                Sprites.copy(in, new File(getFilesDir(), "desk.img"));
+                setDesk(5);
+            } catch (IOException e) { say("Ошибка: " + e.getMessage()); }
+            return;
+        }
         if (request == SOUND) { importSound(uri); return; }
         File source = project;
         if (request == EXPORT && source == null) return;

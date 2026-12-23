@@ -22,7 +22,7 @@ final class Workspace extends FrameLayout {
 
     Workspace(Context context) {
         super(context);
-        setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xff121d1f, 0xff2b2721, 0xff0f1b1e}));
+        applyDesk();
         setWillNotDraw(false);
         line.setColor(0xff8fa3a0);
         line.setStyle(Paint.Style.STROKE);
@@ -33,6 +33,45 @@ final class Workspace extends FrameLayout {
     }
 
     private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
+
+    /** Фон из настроек: цвет или своя картинка. */
+    void applyDesk() {
+        int desk = getContext().getSharedPreferences("settings", 0).getInt("desk", 0);
+        if (desk == 5) {
+            String path = new java.io.File(getContext().getFilesDir(), "desk.img").getPath();
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(path, o);
+            o.inSampleSize = 1;
+            while (Math.max(o.outWidth, o.outHeight) / o.inSampleSize > 2048) o.inSampleSize *= 2;
+            o.inJustDecodeBounds = false;
+            Bitmap b = BitmapFactory.decodeFile(path, o);
+            if (b != null) { setBackground(new android.graphics.drawable.BitmapDrawable(getResources(), b)); return; }
+        }
+        int[] colors = {0, 0xff1b1b1b, 0xff14263d, 0xff143222, 0xff2a1b3d};
+        if (desk > 0 && desk < colors.length) setBackgroundColor(colors[desk]);
+        else setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xff121d1f, 0xff2b2721, 0xff0f1b1e}));
+    }
+
+    /** Ближайшее к желаемому место, где новое окно никого не закрывает. */
+    private void findPlace(Win w, float width, float height) {
+        float x = w.wx, y = w.wy, gap = dp(16);
+        List<float[]> spots = new ArrayList<>();
+        spots.add(new float[]{x, y});
+        for (Win o : wins.values()) {
+            float right = o.wx + o.getLayoutParams().width + gap, below = o.wy + o.getLayoutParams().height + gap;
+            spots.add(new float[]{right, o.wy});
+            spots.add(new float[]{o.wx, below});
+        }
+        float best = Float.MAX_VALUE;
+        for (float[] s : spots) {
+            boolean free = true;
+            for (Win o : wins.values())
+                if (s[0] < o.wx + o.getLayoutParams().width && o.wx < s[0] + width && s[1] < o.wy + o.getLayoutParams().height && o.wy < s[1] + height) free = false;
+            float far = (float) Math.hypot(s[0] - x, s[1] - y);
+            if (free && far < best) { best = far; w.wx = s[0]; w.wy = s[1]; }
+        }
+    }
 
     Win open(String id, String title, int width, int height, Win from, Runnable closed) {
         Win old = wins.get(id);
@@ -76,9 +115,10 @@ final class Workspace extends FrameLayout {
             if (closed != null) closed.run();
             invalidate();
         });
+        findPlace(w, dp(width), dp(height));
         addView(w, new FrameLayout.LayoutParams(dp(width), dp(height)));
         wins.put(id, w);
-        place(w);
+        focus(w);
         return w;
     }
 
@@ -123,6 +163,21 @@ final class Workspace extends FrameLayout {
         Win w = wins.remove(id);
         if (w != null) removeView(w);
         invalidate();
+    }
+
+    /** Расставить окна рядами. */
+    void arrange() {
+        float x = dp(8), y = dp(8), rowHeight = 0, limit = Math.max(getWidth() * 1.8f, dp(900)), gap = dp(16);
+        for (Win w : wins.values()) {
+            int width = w.getLayoutParams().width, height = w.getLayoutParams().height;
+            if (x > dp(8) && x + width > limit) { x = dp(8); y += rowHeight + gap; rowHeight = 0; }
+            w.wx = x;
+            w.wy = y;
+            x += width + gap;
+            rowHeight = Math.max(rowHeight, height);
+        }
+        panX = panY = 0;
+        placeAll();
     }
 
     void closeAll() { wins.clear(); removeAllViews(); panX = panY = 0; zoom = 1; invalidate(); }
