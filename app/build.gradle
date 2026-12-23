@@ -1,0 +1,17 @@
+plugins{id 'com.android.application'}
+android{
+ signingConfigs{debug{storeFile file('debug.p12')
+ storeType 'pkcs12'
+ storePassword 'android'
+ keyAlias 'androiddebugkey'
+ keyPassword 'android'}}
+ namespace 'com.gamemaker.ts'
+ compileSdk 34
+ defaultConfig{applicationId 'com.gamemaker.ts'
+ minSdk 24
+ targetSdk 34
+ versionCode 14
+ versionName '14'}
+ compileOptions{sourceCompatibility JavaVersion.VERSION_17
+ targetCompatibility JavaVersion.VERSION_17}
+}
