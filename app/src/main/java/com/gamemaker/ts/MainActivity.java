@@ -184,7 +184,7 @@ public class MainActivity extends Activity {
                 File dir = new File(p, "objects/obj_player"), yy = new File(dir, "obj_player.yy");
                 put(new File(dir, "Create_0.gml"), "// Начальные значения объекта\n");
                 File room = new File(p, "rooms/Room1/Room1.yy");
-                put(room, Rooms.add(text(room), "Room1", "obj_player", 608, 352));
+                put(room, Rooms.add(text(room), "Room1", "Instances", "obj_player", 608, 352));
                 create(new File(dir, "Step_0.gml"), "if (keyboard_check(vk_left)) x -= 6;\nif (keyboard_check(vk_right)) x += 6;\n");
                 create(new File(dir, "Draw_0.gml"), "draw_set_color(c_green);\ndraw_rectangle(x, y, x + 64, y + 64, false);\n");
                 put(yy, GmFormat.addEvent(GmFormat.addEvent(text(yy), "Step_0"), "Draw_0"));
